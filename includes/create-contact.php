@@ -192,6 +192,19 @@ class DT_Webform_Endpoints
         $check_for_duplicates = ( isset( $form_meta['check_for_duplicates'] ) && $form_meta['check_for_duplicates'] );
         $remote_settings      = DT_Webform_Utilities::get_contact_defaults();
 
+        // The form declares the fields it collects as field_<id> entries in its meta. A submission can also
+        // carry a bare field key (e.g. a tags/multi_select field) the form never offered; collect the form's
+        // own declared field keys so the bare-key branch below accepts only those, not every field in
+        // get_contact_defaults(). get_form_meta() already decoded each value with no objects, so read it directly.
+        $form_mapped_dt_fields = [];
+        if ( is_array( $form_meta ) ) {
+            foreach ( $form_meta as $meta_key => $meta_value ) {
+                if ( 'field_' === substr( (string) $meta_key, 0, 6 ) && is_array( $meta_value ) && ! empty( $meta_value['dt_field'] ) ) {
+                    $form_mapped_dt_fields[ $meta_value['dt_field'] ] = true;
+                }
+            }
+        }
+
 
         // form source
         if ( ! isset( $new_lead_meta['form_title'] ) || empty( $new_lead_meta['form_title'] ) ) {
@@ -377,7 +390,7 @@ class DT_Webform_Endpoints
                 }
             }
 
-            if ( isset( $remote_settings[$lead_key]['type'] ) ){
+            if ( isset( $remote_settings[$lead_key]['type'], $form_mapped_dt_fields[ $lead_key ] ) ){
                 if ( is_array( $lead_value ) && in_array( $remote_settings[$lead_key]['type'], [ 'tags', 'multi_select' ], true ) ){
                     if ( !isset( $fields[$lead_key] ) ){
                         $fields[$lead_key] = [ 'values' => [] ];

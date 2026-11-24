@@ -262,7 +262,10 @@ if ( ! function_exists( 'dt_get_simple_post_meta' ) ) {
         }
 
         $map = [];
-        if ( ! empty( $post_id ) ) {
+        // get_post_meta() returns false for an unknown/non-numeric post id; array_map() over false would
+        // stop the request under PHP 8. Fetch once and guard with is_array so an unresolved id yields an empty map.
+        $raw_meta = ! empty( $post_id ) ? get_post_meta( $post_id ) : false;
+        if ( is_array( $raw_meta ) ) {
             $map         = array_map( function( $a ) {
                 // Decode every serialized layer without objects, so callers that unserialize again can't instantiate classes.
                 $value = $a[0];
@@ -270,7 +273,7 @@ if ( ! function_exists( 'dt_get_simple_post_meta' ) ) {
                     $value = unserialize( trim( $value ), [ 'allowed_classes' => false ] ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize
                 }
                 return $value;
-            }, get_post_meta( $post_id ) ); // map the post meta
+            }, $raw_meta ); // map the post meta
             $map['ID'] = $post_id; // add the id to the array
         }
 

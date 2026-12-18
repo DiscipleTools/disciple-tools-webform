@@ -133,12 +133,36 @@ class DT_Webform_Endpoints
     }
 
     public function filter_params( &$params ) {
-        // todo sanitize responses
+        // Submitted values are stored on the contact (the title through core, the rest in post meta). Clean
+        // every submitted string before storage, walking nested values (e.g. a location label or multi-select
+        // items) as well so they are stored as plain text too. Numeric values such as the location lat/lng are
+        // left as-is so geocoding still works. This sanitize is self-contained (WordPress core only) so it also
+        // runs when the plugin hosts a form on a site without the Disciple.Tools theme.
+        $params = $this->sanitize_submitted_values( $params );
 
         // remove empty
         $params = array_filter( $params );
 
         return $params;
+    }
+
+    /**
+     * Recursively run core sanitize_text_field over every string in a submitted array, leaving non-strings
+     * (numbers, booleans) untouched. Kept local so it has no dependency on the Disciple.Tools theme helpers.
+     *
+     * @param array $values
+     * @return array
+     */
+    private function sanitize_submitted_values( array $values ) : array {
+        foreach ( $values as $key => $value ) {
+            if ( is_array( $value ) ) {
+                $values[ $key ] = $this->sanitize_submitted_values( $value );
+            } elseif ( is_string( $value ) ) {
+                $values[ $key ] = sanitize_text_field( $value );
+            }
+        }
+
+        return $values;
     }
 
     /**
@@ -167,6 +191,19 @@ class DT_Webform_Endpoints
         $form_meta            = maybe_unserialize( DT_Webform_Utilities::get_form_meta( $params['token'] ) );
         $check_for_duplicates = ( isset( $form_meta['check_for_duplicates'] ) && $form_meta['check_for_duplicates'] );
         $remote_settings      = DT_Webform_Utilities::get_contact_defaults();
+
+        // The form declares the fields it collects as field_<id> entries in its meta. A submission can also
+        // carry a bare field key (e.g. a tags/multi_select field) the form never offered; collect the form's
+        // own declared field keys so the bare-key branch below accepts only those, not every field in
+        // get_contact_defaults(). get_form_meta() already decoded each value with no objects, so read it directly.
+        $form_mapped_dt_fields = [];
+        if ( is_array( $form_meta ) ) {
+            foreach ( $form_meta as $meta_key => $meta_value ) {
+                if ( 'field_' === substr( (string) $meta_key, 0, 6 ) && is_array( $meta_value ) && ! empty( $meta_value['dt_field'] ) ) {
+                    $form_mapped_dt_fields[ $meta_value['dt_field'] ] = true;
+                }
+            }
+        }
 
 
         // form source
@@ -353,7 +390,7 @@ class DT_Webform_Endpoints
                 }
             }
 
-            if ( isset( $remote_settings[$lead_key]['type'] ) ){
+            if ( isset( $remote_settings[$lead_key]['type'], $form_mapped_dt_fields[ $lead_key ] ) ){
                 if ( is_array( $lead_value ) && in_array( $remote_settings[$lead_key]['type'], [ 'tags', 'multi_select' ], true ) ){
                     if ( !isset( $fields[$lead_key] ) ){
                         $fields[$lead_key] = [ 'values' => [] ];

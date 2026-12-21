@@ -540,7 +540,9 @@ class DT_Webform_Menu
             $site_key = sanitize_text_field( wp_unslash( $_POST['site_key'] ?? '' ) );
             $secret_key = sanitize_text_field( wp_unslash( $_POST['secret_key'] ?? '' ) );
             update_option( 'dt_webform_cf_site_key', $site_key );
-            update_option( 'dt_webform_cf_secret_key', $secret_key );
+            if ( $secret_key !== '********' ) { // the masked value shown below: keep the saved secret
+                update_option( 'dt_webform_cf_secret_key', $secret_key );
+            }
         }
 
         $site_key = get_option( 'dt_webform_cf_site_key', '' );
@@ -570,7 +572,7 @@ class DT_Webform_Menu
                         Secret key
                     </td>
                     <td>
-                        <input type="text" name="secret_key" value="<?php echo esc_attr( $secret_key ) ?>" class="regular-text" />
+                        <input type="text" name="secret_key" value="<?php echo esc_attr( !empty( $secret_key ) ? '********' : '' ) ?>" class="regular-text" />
                     </td>
                 </tr>
                 <tr>

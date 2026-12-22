@@ -10,9 +10,8 @@ require_once( '../includes/post-type-active-forms.php' );
 require_once( '../includes/functions.php' );
 
 $dt_webform_token = sanitize_text_field( wp_unslash( $_GET['token'] ) );
-// Reject a token that does not resolve to a webform post with a short message, instead of letting the
-// downstream get_extra_fields() -> dt_get_simple_post_meta() lookup error out on an unknown id.
-if ( ! DT_Webform_Active_Form_Post_Type::check_if_valid_token( $dt_webform_token ) ) {
+// An unknown token has no form to load. A disabled form still reaches the check further down.
+if ( ! is_numeric( DT_Webform_Active_Form_Post_Type::get_form_id_by_token( $dt_webform_token ) ) ) {
     die( 'invalid token' );
 }
 $dt_webform_campaigns = ! empty( $_GET['campaigns'] ) ? sanitize_text_field( wp_unslash( $_GET['campaigns'] ) ) : '';

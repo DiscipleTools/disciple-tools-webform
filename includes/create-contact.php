@@ -133,12 +133,8 @@ class DT_Webform_Endpoints
     }
 
     public function filter_params( &$params ) {
-        // Submitted values are stored on the contact (the title through core, the rest in post meta). Clean
-        // every submitted string before storage, walking nested values (e.g. a location label or multi-select
-        // items) as well so they are stored as plain text too. Numeric values such as the location lat/lng are
-        // left as-is so geocoding still works. This sanitize is self-contained (WordPress core only) so it also
-        // runs when the plugin hosts a form on a site without the Disciple.Tools theme.
-        $params = $this->sanitize_submitted_values( $params );
+        // Strip markup from every submitted string before it is stored; textarea and note answers keep their line breaks.
+        $params = $this->sanitize_submitted_values( $params, $this->get_multiline_keys( sanitize_text_field( $params['token'] ?? '' ) ) );
 
         // remove empty
         $params = array_filter( $params );
@@ -147,22 +143,54 @@ class DT_Webform_Endpoints
     }
 
     /**
-     * Recursively run core sanitize_text_field over every string in a submitted array, leaving non-strings
-     * (numbers, booleans) untouched. Kept local so it has no dependency on the Disciple.Tools theme helpers.
+     * Keys of the form's textarea and note fields, the only answers that may span several lines.
      *
-     * @param array $values
+     * @param string $token
      * @return array
      */
-    private function sanitize_submitted_values( array $values ) : array {
+    private function get_multiline_keys( string $token ) : array {
+        $keys = [];
+        foreach ( (array) DT_Webform_Utilities::get_form_meta( $token ) as $meta_key => $meta_value ) {
+            $field = maybe_unserialize( $meta_value );
+            if ( 'field_' === substr( (string) $meta_key, 0, 6 ) && is_array( $field ) && in_array( $field['type'] ?? '', [ 'textarea', 'note' ], true ) ) {
+                $keys[] = $meta_key;
+            }
+        }
+
+        return $keys;
+    }
+
+    /**
+     * Recursively sanitize every string in a submitted array; non-strings are left alone. Uses WordPress core only,
+     * so it also works on a site without the Disciple.Tools theme. The browser sends lat/lng as strings, so they are sanitized too.
+     *
+     * @param array $values
+     * @param array $multiline_keys Top-level keys whose strings keep their line breaks.
+     * @return array
+     */
+    private function sanitize_submitted_values( array $values, array $multiline_keys = [] ) : array {
         foreach ( $values as $key => $value ) {
             if ( is_array( $value ) ) {
                 $values[ $key ] = $this->sanitize_submitted_values( $value );
             } elseif ( is_string( $value ) ) {
-                $values[ $key ] = sanitize_text_field( $value );
+                $values[ $key ] = $this->sanitize_submitted_string( $value, in_array( $key, $multiline_keys, true ) );
             }
         }
 
         return $values;
+    }
+
+    /**
+     * Sanitize one string. Core stores a lone "<" as "&lt;"; put it back when it cannot start a tag
+     * and the visitor did not type the entity themselves.
+     */
+    private function sanitize_submitted_string( string $value, bool $multiline ) : string {
+        $clean = $multiline ? sanitize_textarea_field( $value ) : sanitize_text_field( $value );
+        if ( false === stripos( $value, '&lt;' ) ) {
+            $clean = preg_replace( '/&lt;(?![a-zA-Z\/!?])/', '<', $clean );
+        }
+
+        return $clean;
     }
 
     /**
@@ -192,16 +220,13 @@ class DT_Webform_Endpoints
         $check_for_duplicates = ( isset( $form_meta['check_for_duplicates'] ) && $form_meta['check_for_duplicates'] );
         $remote_settings      = DT_Webform_Utilities::get_contact_defaults();
 
-        // The form declares the fields it collects as field_<id> entries in its meta. A submission can also
-        // carry a bare field key (e.g. a tags/multi_select field) the form never offered; collect the form's
-        // own declared field keys so the bare-key branch below accepts only those, not every field in
-        // get_contact_defaults(). get_form_meta() already decoded each value with no objects, so read it directly.
-        $form_mapped_dt_fields = [];
-        if ( is_array( $form_meta ) ) {
-            foreach ( $form_meta as $meta_key => $meta_value ) {
-                if ( 'field_' === substr( (string) $meta_key, 0, 6 ) && is_array( $meta_value ) && ! empty( $meta_value['dt_field'] ) ) {
-                    $form_mapped_dt_fields[ $meta_value['dt_field'] ] = true;
-                }
+        // Bare field keys (tags / multi_select) only come from a custom hook field, so honour them on forms that have one.
+        $has_custom_hook = false;
+        foreach ( (array) $form_meta as $meta_key => $meta_value ) {
+            $meta_field = maybe_unserialize( $meta_value );
+            if ( 'field_' === substr( (string) $meta_key, 0, 6 ) && is_array( $meta_field ) && 'custom_hook' === ( $meta_field['type'] ?? '' ) ) {
+                $has_custom_hook = true;
+                break;
             }
         }
 
@@ -390,7 +415,7 @@ class DT_Webform_Endpoints
                 }
             }
 
-            if ( isset( $remote_settings[$lead_key]['type'], $form_mapped_dt_fields[ $lead_key ] ) ){
+            if ( $has_custom_hook && isset( $remote_settings[$lead_key]['type'] ) ){
                 if ( is_array( $lead_value ) && in_array( $remote_settings[$lead_key]['type'], [ 'tags', 'multi_select' ], true ) ){
                     if ( !isset( $fields[$lead_key] ) ){
                         $fields[$lead_key] = [ 'values' => [] ];

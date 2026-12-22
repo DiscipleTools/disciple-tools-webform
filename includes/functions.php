@@ -262,8 +262,7 @@ if ( ! function_exists( 'dt_get_simple_post_meta' ) ) {
         }
 
         $map = [];
-        // get_post_meta() returns false for an unknown/non-numeric post id; array_map() over false would
-        // stop the request under PHP 8. Fetch once and guard with is_array so an unresolved id yields an empty map.
+        // get_post_meta() returns false for an unknown id, which array_map() cannot take under PHP 8.
         $raw_meta = ! empty( $post_id ) ? get_post_meta( $post_id ) : false;
         if ( is_array( $raw_meta ) ) {
             $map         = array_map( function( $a ) {

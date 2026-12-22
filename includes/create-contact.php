@@ -133,8 +133,8 @@ class DT_Webform_Endpoints
     }
 
     public function filter_params( &$params ) {
-        // Strip markup from every submitted string before it is stored; textarea and note answers keep their line breaks.
-        $params = $this->sanitize_submitted_values( $params, $this->get_multiline_keys( sanitize_text_field( $params['token'] ?? '' ) ) );
+        // Strip markup from every submitted string before it is stored.
+        $params = $this->sanitize_submitted_values( $params );
 
         // remove empty
         $params = array_filter( $params );
@@ -143,37 +143,18 @@ class DT_Webform_Endpoints
     }
 
     /**
-     * Keys of the form's textarea and note fields, the only answers that may span several lines.
-     *
-     * @param string $token
-     * @return array
-     */
-    private function get_multiline_keys( string $token ) : array {
-        $keys = [];
-        foreach ( (array) DT_Webform_Utilities::get_form_meta( $token ) as $meta_key => $meta_value ) {
-            $field = maybe_unserialize( $meta_value );
-            if ( 'field_' === substr( (string) $meta_key, 0, 6 ) && is_array( $field ) && in_array( $field['type'] ?? '', [ 'textarea', 'note' ], true ) ) {
-                $keys[] = $meta_key;
-            }
-        }
-
-        return $keys;
-    }
-
-    /**
      * Recursively sanitize every string in a submitted array; non-strings are left alone. Uses WordPress core only,
      * so it also works on a site without the Disciple.Tools theme. The browser sends lat/lng as strings, so they are sanitized too.
      *
      * @param array $values
-     * @param array $multiline_keys Top-level keys whose strings keep their line breaks.
      * @return array
      */
-    private function sanitize_submitted_values( array $values, array $multiline_keys = [] ) : array {
+    private function sanitize_submitted_values( array $values ) : array {
         foreach ( $values as $key => $value ) {
             if ( is_array( $value ) ) {
                 $values[ $key ] = $this->sanitize_submitted_values( $value );
             } elseif ( is_string( $value ) ) {
-                $values[ $key ] = $this->sanitize_submitted_string( $value, in_array( $key, $multiline_keys, true ) );
+                $values[ $key ] = $this->sanitize_submitted_string( $value );
             }
         }
 
@@ -181,16 +162,16 @@ class DT_Webform_Endpoints
     }
 
     /**
-     * Sanitize one string. Core stores a lone "<" as "&lt;"; put it back when it cannot start a tag
-     * and the visitor did not type the entity themselves.
+     * Strip HTML tags from one string. sanitize_text_field() is not used because it also deletes
+     * percent-encoded characters from URLs and encodes the text after a lone "<".
      */
-    private function sanitize_submitted_string( string $value, bool $multiline ) : string {
-        $clean = $multiline ? sanitize_textarea_field( $value ) : sanitize_text_field( $value );
-        if ( false === stripos( $value, '&lt;' ) ) {
-            $clean = preg_replace( '/&lt;(?![a-zA-Z\/!?])/', '<', $clean );
-        }
+    private function sanitize_submitted_string( string $value ) : string {
+        $value = str_replace( "\0", '', wp_check_invalid_utf8( $value ) );
+        $value = preg_replace( '/<[a-z\/!?][^>]*+>?/i', '', $value );
+        // Removing a nested tag can leave a new tag opening behind, so drop any "<" that could still start one.
+        $value = preg_replace( '/(?<!<)<++(?=[a-z\/!?])/i', '', (string) $value );
 
-        return $clean;
+        return trim( (string) $value );
     }
 
     /**

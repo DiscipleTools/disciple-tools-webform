@@ -105,7 +105,7 @@ class DT_Webform_Endpoints
             $response = wp_remote_post( $url, [
                 'body' => [
                     'secret' => $cloudflare_secret_key,
-                    'response' => $params['cloudflare_token'],
+                    'response' => $params['cloudflare_token'] ?? '',
                     'remoteip' => $ip,
                 ],
             ] );
@@ -396,7 +396,7 @@ class DT_Webform_Endpoints
                 }
             }
 
-            if ( $has_custom_hook && isset( $remote_settings[$lead_key]['type'] ) ){
+            if ( $has_custom_hook && is_array( $remote_settings ) && isset( $remote_settings[$lead_key]['type'] ) ){
                 if ( is_array( $lead_value ) && in_array( $remote_settings[$lead_key]['type'], [ 'tags', 'multi_select' ], true ) ){
                     if ( !isset( $fields[$lead_key] ) ){
                         $fields[$lead_key] = [ 'values' => [] ];
@@ -414,7 +414,7 @@ class DT_Webform_Endpoints
                 $fields['sources'] = [ 'values' => [] ];
             }
             $fields['sources']['values'] = [ [ 'value' => $form_meta['source'] ] ];
-            $notes['sources'] = __( 'Source: ', 'dt_webform' ) . $remote_settings['sources']['default'][ $form_meta['source'] ]['label'] ?? $form_meta['source'];
+            $notes['sources'] = __( 'Source: ', 'dt_webform' ) . ( $remote_settings['sources']['default'][ $form_meta['source'] ]['label'] ?? $form_meta['source'] );
         }
 
         // Capture metadata based sources.
@@ -467,7 +467,7 @@ class DT_Webform_Endpoints
             }
 
             $current_user = wp_get_current_user();
-            $current_user->display_name = 'D.T Webform' . ( $new_lead_meta['form_title'] ? ': ' . $new_lead_meta['form_title'] : '' );
+            $current_user->display_name = 'D.T Webform' . ( !empty( $new_lead_meta['form_title'] ) ? ': ' . $new_lead_meta['form_title'] : '' );
             $result = DT_Posts::create_post( 'contacts', $fields, false, false, $create_args );
 
         } else { // Create contact if remote
@@ -510,7 +510,7 @@ class DT_Webform_Endpoints
                 $email = get_option( 'dt_webform_admin_fail_email' );
                 dt_write_log( 'Fail Contact Create' );
                 dt_write_log( $body );
-                wp_mail( $email, 'Failed Form Post', maybe_serialize( $fields ) . '\n' . $body['message'] ?? '' );
+                wp_mail( $email, 'Failed Form Post', maybe_serialize( $fields ) . '\n' . ( $body['message'] ?? '' ) );
                 return new WP_Error( 'failed_remote_post', __( 'The form could not be submitted.', 'dt_webform' ), [ 'status' => 500 ] );
             }
         }

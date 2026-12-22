@@ -2331,7 +2331,7 @@ class DT_Webform_Active_Form_Post_Type
 
         foreach ( $values as $index => $item ) {
             $list[] = [
-                'label' => trim( $labels[$index] ),
+                'label' => trim( $labels[$index] ?? '' ),
                 'value' => trim( $values[$index] ),
             ];
         }

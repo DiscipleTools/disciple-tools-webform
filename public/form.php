@@ -10,6 +10,10 @@ require_once( '../includes/post-type-active-forms.php' );
 require_once( '../includes/functions.php' );
 
 $dt_webform_token = sanitize_text_field( wp_unslash( $_GET['token'] ) );
+// An unknown token has no form to load. A disabled form still reaches the check further down.
+if ( ! is_numeric( DT_Webform_Active_Form_Post_Type::get_form_id_by_token( $dt_webform_token ) ) ) {
+    die( 'invalid token' );
+}
 $dt_webform_campaigns = ! empty( $_GET['campaigns'] ) ? sanitize_text_field( wp_unslash( $_GET['campaigns'] ) ) : '';
 $dt_webform_source = ! empty( $_GET['source'] ) ? sanitize_text_field( wp_unslash( $_GET['source'] ) ) : '';
 $dt_webform_meta = DT_Webform_Utilities::get_form_meta( $dt_webform_token );

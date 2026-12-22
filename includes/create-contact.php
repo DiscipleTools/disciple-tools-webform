@@ -133,12 +133,45 @@ class DT_Webform_Endpoints
     }
 
     public function filter_params( &$params ) {
-        // todo sanitize responses
+        // Strip markup from every submitted string before it is stored.
+        $params = $this->sanitize_submitted_values( $params );
 
         // remove empty
         $params = array_filter( $params );
 
         return $params;
+    }
+
+    /**
+     * Recursively sanitize every string in a submitted array; non-strings are left alone. Uses WordPress core only,
+     * so it also works on a site without the Disciple.Tools theme. The browser sends lat/lng as strings, so they are sanitized too.
+     *
+     * @param array $values
+     * @return array
+     */
+    private function sanitize_submitted_values( array $values ) : array {
+        foreach ( $values as $key => $value ) {
+            if ( is_array( $value ) ) {
+                $values[ $key ] = $this->sanitize_submitted_values( $value );
+            } elseif ( is_string( $value ) ) {
+                $values[ $key ] = $this->sanitize_submitted_string( $value );
+            }
+        }
+
+        return $values;
+    }
+
+    /**
+     * Strip HTML tags from one string. sanitize_text_field() is not used because it also deletes
+     * percent-encoded characters from URLs and encodes the text after a lone "<".
+     */
+    private function sanitize_submitted_string( string $value ) : string {
+        $value = str_replace( "\0", '', wp_check_invalid_utf8( $value ) );
+        $value = preg_replace( '/<[a-z\/!?][^>]*+>?/i', '', $value );
+        // Removing a nested tag can leave a new tag opening behind, so drop any "<" that could still start one.
+        $value = preg_replace( '/(?<!<)<++(?=[a-z\/!?])/i', '', (string) $value );
+
+        return trim( (string) $value );
     }
 
     /**
@@ -167,6 +200,16 @@ class DT_Webform_Endpoints
         $form_meta            = maybe_unserialize( DT_Webform_Utilities::get_form_meta( $params['token'] ) );
         $check_for_duplicates = ( isset( $form_meta['check_for_duplicates'] ) && $form_meta['check_for_duplicates'] );
         $remote_settings      = DT_Webform_Utilities::get_contact_defaults();
+
+        // Bare field keys (tags / multi_select) only come from a custom hook field, so honour them on forms that have one.
+        $has_custom_hook = false;
+        foreach ( (array) $form_meta as $meta_key => $meta_value ) {
+            $meta_field = maybe_unserialize( $meta_value );
+            if ( 'field_' === substr( (string) $meta_key, 0, 6 ) && is_array( $meta_field ) && 'custom_hook' === ( $meta_field['type'] ?? '' ) ) {
+                $has_custom_hook = true;
+                break;
+            }
+        }
 
 
         // form source
@@ -353,7 +396,7 @@ class DT_Webform_Endpoints
                 }
             }
 
-            if ( isset( $remote_settings[$lead_key]['type'] ) ){
+            if ( $has_custom_hook && isset( $remote_settings[$lead_key]['type'] ) ){
                 if ( is_array( $lead_value ) && in_array( $remote_settings[$lead_key]['type'], [ 'tags', 'multi_select' ], true ) ){
                     if ( !isset( $fields[$lead_key] ) ){
                         $fields[$lead_key] = [ 'values' => [] ];
